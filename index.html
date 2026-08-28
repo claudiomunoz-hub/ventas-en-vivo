@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ventas en vivo · L'Animalier</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --ink:#171b22; --surface:#f5f6f8; --card:#ffffff; --line:rgba(23,27,34,.12); --muted:rgba(23,27,34,.58); --accent:#ff4d1a; --accent-soft:rgba(255,77,26,.10); }
+    * { box-sizing:border-box; }
+    html, body { height:100%; overflow:hidden; }
+    body { margin:0; background:var(--surface); color:var(--ink); font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .shell { width:min(100%, 1920px); height:100vh; margin:auto; padding:24px 34px; display:grid; grid-template-rows:auto auto minmax(0, 1fr); gap:16px; }
+    header { display:flex; justify-content:space-between; align-items:center; min-height:54px; }
+    h1 { margin:0; font-size:clamp(28px, 2.7vw, 46px); line-height:1; letter-spacing:-.06em; }
+    .sub { margin:7px 0 0; color:var(--muted); font-size:14px; }
+    .live { display:flex; align-items:center; gap:9px; background:var(--card); border:1px solid var(--line); border-radius:7px; padding:9px 12px; color:var(--muted); font-size:13px; font-weight:750; }
+    .dot { width:8px; height:8px; background:var(--accent); border-radius:50%; }
+    .metrics { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; }
+    .metric, .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; }
+    .metric { min-height:158px; padding:21px 22px; transition:background .3s ease, border-color .3s ease; }
+    .metric-primary { border-color:rgba(255,77,26,.42); }
+    .metric.changed { animation:metric-flash 1s ease-out; }
+    @keyframes metric-flash { 0% { background:var(--accent-soft); border-color:var(--accent); } 100% { background:var(--card); border-color:rgba(255,77,26,.42); } }
+    .metric-label { color:var(--muted); font-size:13px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; }
+    .metric-value { margin-top:21px; font-size:clamp(48px, 4.4vw, 76px); line-height:.88; letter-spacing:-.075em; font-weight:850; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .metric-value.empty { font-size:clamp(20px, 1.8vw, 29px); line-height:1.08; letter-spacing:-.035em; white-space:normal; color:var(--muted); }
+    .grid { min-height:0; display:grid; grid-template-columns:1.5fr 1fr 1fr; grid-template-rows:minmax(205px, .82fr) minmax(0, 1fr); gap:12px; }
+    .panel { min-height:0; padding:17px 18px; overflow:hidden; }
+    .panel-wide { grid-column:span 2; }
+    .panel-title { margin:0; font-size:16px; letter-spacing:-.03em; }
+    .panel-note { color:var(--muted); margin:4px 0 10px; font-size:12px; }
+    .chart-empty { min-height:140px; height:calc(100% - 45px); display:grid; place-items:center; color:var(--muted); text-align:center; padding:18px; font-size:14px; }
+    .hour-chart { height:calc(100% - 45px); min-height:140px; display:flex; align-items:flex-end; gap:5px; border-bottom:1px solid var(--line); padding-top:10px; }
+    .hour { height:100%; flex:1; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:6px; }
+    .hour-bar { width:min(100%, 26px); min-height:2px; border-radius:2px 2px 0 0; background:var(--ink); transition:height .35s ease; }
+    .hour-label { font-size:11px; color:var(--muted); white-space:nowrap; }
+    .bars { display:grid; gap:11px; padding-top:6px; }
+    .bar-row { display:grid; grid-template-columns:minmax(74px, .8fr) 2fr auto; align-items:center; gap:10px; font-size:13px; }
+    .bar-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; }
+    .bar-track { height:8px; background:rgba(23,27,34,.08); border-radius:2px; overflow:hidden; }
+    .bar-fill { height:100%; background:var(--ink); border-radius:2px; transition:width .35s ease; }
+    .bar-value { color:var(--muted); font-variant-numeric:tabular-nums; }
+    .recent { grid-column:span 3; min-height:0; }
+    .sales-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0 18px; }
+    .sale { padding:8px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:1fr auto; gap:3px 12px; }
+    .sale-ref { font-size:14px; font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sale-total { font-size:16px; font-weight:800; }
+    .sale-meta { color:var(--muted); font-size:12px; }
+    .sale-new { animation:arrive 1.1s ease both; }
+    @keyframes arrive { 0% { background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); } 100% { background:transparent; box-shadow:inset 3px 0 0 transparent; } }
+    .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+    @media (max-height:850px) { .shell { padding:17px 26px; gap:11px; } .metric { min-height:125px; padding:16px 18px; } .metric-value { margin-top:15px; } .panel { padding:14px 16px; } .sale { padding:5px 0; } }
+    @media (max-width:1050px) { .shell { padding:18px; } .metric-value { font-size:clamp(39px, 5vw, 58px); } .bar-row { grid-template-columns:minmax(60px, .8fr) 1.5fr auto; gap:7px; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div><h1>Ventas de hoy</h1><p class="sub" id="date-label">Cargando historial…</p></div>
+      <div class="live"><span class="dot" aria-hidden="true"></span><span id="connection">Conectando en vivo</span></div>
+    </header>
+    <section class="metrics" aria-label="Resumen de ventas">
+      <article class="metric"><div class="metric-label">Ventas</div><div class="metric-value" id="sales-count">—</div></article>
+      <article class="metric metric-primary"><div class="metric-label">Facturación</div><div class="metric-value" id="revenue">—</div></article>
+      <article class="metric"><div class="metric-label">Ticket promedio</div><div class="metric-value" id="average-ticket">—</div></article>
+      <article class="metric"><div class="metric-label">Unidades vendidas</div><div class="metric-value" id="units">—</div></article>
+    </section>
+    <section class="grid">
+      <article class="panel panel-wide"><h2 class="panel-title">Facturación por hora</h2><p class="panel-note">Hora local</p><div id="hour-chart"></div></article>
+      <article class="panel"><h2 class="panel-title">Comunas que más compran</h2><p class="panel-note">Por facturación</p><div id="cities-chart"></div></article>
+      <article class="panel"><h2 class="panel-title">Fuente de tráfico</h2><p class="panel-note">Por facturación</p><div id="sources-chart"></div></article>
+      <article class="panel recent"><h2 class="panel-title">Últimas 15 ventas</h2><p class="panel-note" id="recent-note">Cargando…</p><div id="recent-sales"></div></article>
+    </section>
+  </main>
+  <script>
+    // Esta es una clave anónima de solo lectura. No se usa ni se necesita una clave de administrador.
+    const SUPABASE_URL = 'https://db.lanimalier.cl';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxhbmltYWxpZXIiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTc4Njc1NDcyMSwiZXhwIjoyMTAyMTE0NzIxfQ.17qeMGwPJ7KVKgiU__fYEk1UzGhqdLrBZtQ2cUeY1EU';
+    const client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: 'lanimalier' } });
+    const state = { count:0, revenue:0, units:0, hours:Array(24).fill(0), cities:new Map(), sources:new Map(), latest:[], arriving:new Set(), refreshTimer:null };
+    const money = new Intl.NumberFormat('es-CL', { style:'currency', currency:'CLP', maximumFractionDigits:0 });
+    const todayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+    const clean = value => value || 'Sin dato';
+    const addTo = (map, key, amount) => map.set(clean(key), (map.get(clean(key)) || 0) + Number(amount || 0));
+    function shortMoney(value) {
+      if (value >= 1000000) return '$' + (value / 1000000).toLocaleString('es-CL', { maximumFractionDigits:1 }) + ' M';
+      if (value >= 1000) return '$' + (value / 1000).toLocaleString('es-CL', { maximumFractionDigits:0 }) + ' K';
+      return money.format(value);
+    }
+    function addSale(sale, isNew = false) {
+      const total = Number(sale.total || 0);
+      state.count += 1; state.revenue += total; state.units += Number(sale.unidades || 0);
+      state.hours[new Date(sale.ocurrido_en).getHours()] += total;
+      addTo(state.cities, sale.ciudad, total); addTo(state.sources, sale.fuente, total);
+      state.latest.unshift(sale); state.latest.sort((a,b) => new Date(b.ocurrido_en) - new Date(a.ocurrido_en));
+      state.latest.length = 15;
+      if (isNew) state.arriving.add(sale.id);
+    }
+    function scheduleRender() {
+      if (state.refreshTimer) return;
+      state.refreshTimer = setTimeout(() => { state.refreshTimer = null; render(); state.arriving.clear(); }, 500);
+    }
+    function topFive(map) { return [...map.entries()].sort((a,b) => b[1] - a[1]).slice(0, 5); }
+    function renderBars(target, entries, formatter) {
+      const node = document.querySelector(target);
+      if (!entries.length) { node.innerHTML = '<div class="chart-empty">Todavía no hay datos para mostrar.</div>'; return; }
+      const max = entries[0][1] || 1;
+      node.className = 'bars';
+      node.innerHTML = entries.map(([name, value]) => `<div class="bar-row"><span class="bar-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span><span class="bar-track"><span class="bar-fill" style="width:${(value/max)*100}%"></span></span><span class="bar-value">${formatter(value)}</span></div>`).join('');
+    }
+    function escapeHtml(value) { const div = document.createElement('div'); div.textContent = value; return div.innerHTML; }
+    function renderHours() {
+      const node = document.querySelector('#hour-chart');
+      if (!state.count) { node.innerHTML = '<div class="chart-empty">Todavía no hay ventas hoy.</div>'; return; }
+      const max = Math.max(...state.hours, 1);
+      const activeHours = state.hours.map((value, hour) => ({value, hour})).filter(x => x.value > 0);
+      node.className = 'hour-chart';
+      node.innerHTML = activeHours.map(({value, hour}) => `<div class="hour" title="${hour}:00 · ${money.format(value)}"><span class="hour-bar" style="height:${Math.max(3, value/max*100)}%"></span><span class="hour-label">${String(hour).padStart(2,'0')}:00</span></div>`).join('');
+    }
+    function renderRecent() {
+      const node = document.querySelector('#recent-sales'); const note = document.querySelector('#recent-note');
+      if (!state.latest.length) { note.textContent = 'Sin actividad todavía'; node.innerHTML = '<div class="chart-empty">Todavía no hay ventas para mostrar.</div>'; return; }
+      note.textContent = 'Se actualiza automáticamente';
+      node.innerHTML = `<ol class="sales-list">${state.latest.map(s => `<li class="sale ${state.arriving.has(s.id) ? 'sale-new' : ''}"><span class="sale-ref">${escapeHtml(s.referencia || s.order_id || 'Venta sin referencia')}</span><span class="sale-total">${shortMoney(Number(s.total || 0))}</span><span class="sale-meta">${escapeHtml(clean(s.ciudad))} · ${new Date(s.ocurrido_en).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})}</span><span class="sale-meta">${Number(s.unidades || 0)} un.</span></li>`).join('')}</ol>`;
+    }
+    function render() {
+      const values = state.count
+        ? [state.count.toLocaleString('es-CL'), shortMoney(state.revenue), shortMoney(state.revenue / state.count), state.units.toLocaleString('es-CL')]
+        : ['Sin datos aún', 'Sin datos aún', 'Sin datos aún', 'Sin datos aún'];
+      ['#sales-count', '#revenue', '#average-ticket', '#units'].forEach((selector, index) => {
+        const node = document.querySelector(selector);
+        node.textContent = values[index];
+        node.classList.toggle('empty', !state.count);
+      });
+      document.querySelector('.metric-primary').classList.toggle('changed', state.arriving.size > 0);
+      renderHours(); renderBars('#cities-chart', topFive(state.cities), shortMoney); renderBars('#sources-chart', topFive(state.sources), shortMoney); renderRecent();
+    }
+    async function loadHistory() {
+      let from = 0; const pageSize = 1000;
+      while (true) {
+        const { data, error } = await client.from('ventas').select('*').gte('ocurrido_en', todayStart()).order('ocurrido_en', { ascending:false }).range(from, from + pageSize - 1);
+        if (error) throw error;
+        data.forEach(sale => addSale(sale));
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      const date = new Date().toLocaleDateString('es-CL', { weekday:'long', day:'numeric', month:'long' });
+      document.querySelector('#date-label').textContent = state.count ? date : `${date} · Aún no hay ventas hoy; esperando actividad.`;
+      render();
+    }
+    function connectRealtime() {
+      client.channel('ventas-en-vivo')
+        .on('postgres_changes', { event:'INSERT', schema:'lanimalier', table:'ventas' }, payload => {
+          const sale = payload.new;
+          if (new Date(sale.ocurrido_en) >= new Date(todayStart())) { addSale(sale, true); scheduleRender(); }
+        })
+        .subscribe(status => { document.querySelector('#connection').textContent = status === 'SUBSCRIBED' ? 'En vivo' : 'Conectando en vivo'; });
+    }
+    (async () => {
+      try { await loadHistory(); connectRealtime(); }
+      catch (error) {
+        console.error(error);
+        document.querySelector('#date-label').textContent = 'No se pudo cargar el historial. Revisa la conexión.';
+        document.querySelector('#connection').textContent = 'Sin conexión';
+        render();
+      }
+    })();
+  </script>
+</body>
+</html>
